@@ -633,7 +633,7 @@ function barbell(){
   panel.oninput=null;
   const sizes={kg:[25,20,15,10,5,2.5,1.25,0.5],lb:[45,35,25,20,15,10,5,2.5]};
   const factor={kg:1,lb:0.45359237};
-  let mode='lb', barKg=20, totalKg=20, hidden=false;
+  let mode='lb', barKg=45*factor.lb, totalKg=barKg, hidden=false;
   const counts={kg:Array(8).fill(0),lb:Array(8).fill(0)};
   const fmt=n=>String(+n.toFixed(2));
   const icon=path=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
