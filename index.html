@@ -280,10 +280,14 @@
   .disc{aspect-ratio:1;position:relative;display:flex;align-items:center;justify-content:center;
     background:#797979;border-radius:50%;border:1px solid #aaa;box-shadow:inset 0 0 0 1px #111;
     font-weight:700;font-size:3.7cqw;text-shadow:0 1px 2px #222}
-  [data-plate="45lb"],[data-plate="5lb"]{--plate:#165ace}
-  [data-plate="25lb"],[data-plate="2.5lb"]{--plate:#087b44}
-  [data-plate="35lb"]{--plate:#ffd338;--ink:#111}
-  [data-plate="10lb"]{--plate:white;--ink:#111}
+  [data-plate="45lb"],[data-plate="5lb"],[data-plate="20kg"]{--plate:#4385f4}
+  [data-plate="25lb"],[data-plate="2.5lb"],[data-plate="10kg"]{--plate:#37a853}
+  [data-plate="35lb"],[data-plate="15kg"]{--plate:#ffd905;--ink:#111}
+  [data-plate="25kg"]{--plate:#eb4336}
+  [data-plate="20lb"],[data-plate="2.5kg"]{--plate:#333333}
+  [data-plate="1.25kg"]{--plate:#d3d3d5;--ink:#111}
+  [data-plate="0.5kg"]{--plate:#e2e2e4;--ink:#111}
+  [data-plate="10lb"],[data-plate="5kg"]{--plate:#fffff0;--ink:#111}
   [data-plate="15lb"]{--ink:#111;--plate:
     radial-gradient(circle at 25% 20%,black 0 2%,transparent 2.5%),
     radial-gradient(circle at 74% 24%,black 0 2.5%,transparent 3%),
@@ -293,7 +297,7 @@
     radial-gradient(circle at 70% 65%,black 0 2.2%,transparent 2.7%),
     radial-gradient(circle at 18% 69%,black 0 2.4%,transparent 2.9%),
     radial-gradient(circle at 32% 80%,black 0 1.7%,transparent 2%),
-    radial-gradient(circle at 80% 77%,black 0 1.5%,transparent 2%) white}
+    radial-gradient(circle at 80% 77%,black 0 1.5%,transparent 2%) #fffff0}
   #calc .disc,#sleeve i[data-plate]{background:var(--plate,#797979);color:var(--ink,white);text-shadow:none}
   .disc b,.disc small{position:absolute;pointer-events:none}
   .disc b{top:8%}
@@ -631,7 +635,7 @@ function barbell(){
   panel.oninput=null;
   const sizes={kg:[25,20,15,10,5,2.5,1.25,0.5],lb:[45,35,25,20,15,10,5,2.5]};
   const factor={kg:1,lb:0.45359237};
-  let mode=unit, barKg=20, totalKg=20, hidden=false;
+  let mode='lb', barKg=20, totalKg=20, hidden=false;
   const counts={kg:Array(8).fill(0),lb:Array(8).fill(0)};
   const fmt=n=>String(+n.toFixed(2));
   const icon=path=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
