@@ -786,6 +786,8 @@ document.querySelectorAll('[data-tool]').forEach(btn=>btn.onclick=()=>{
   calc.classList.toggle('load',btn.dataset.tool==='load');
   if(btn.dataset.tool==='load') barbell();
   else estimate(btn.dataset.tool==='effort');
+  closeDrawer();
+  $('#openDrawer').focus({preventScroll:true});
   calc.showModal();
   calc.scrollTop=0;
 });
