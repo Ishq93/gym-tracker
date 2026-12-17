@@ -202,7 +202,10 @@
   .day-name{flex:1;min-width:0;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .day-sub{font-size:10.5px;color:var(--text-faint);font-weight:700}
 
-  .drawer-foot{border-top:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:8px}
+  .drawer-foot{border-top:1px solid var(--line);padding:12px 12px max(12px,env(safe-area-inset-bottom))}
+  .drawer-actions{--row:42px;--gap:8px;display:grid;grid-auto-rows:var(--row);gap:var(--gap);
+    height:calc(3 * var(--row) + 2 * var(--gap));overflow-y:auto;overscroll-behavior:contain;scroll-snap-type:y mandatory}
+  .drawer-actions button{scroll-snap-align:start}
   .foot-btn{width:100%;text-align:left;padding:11px 13px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);
     color:var(--text);font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:9px}
   .foot-btn.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 30%,transparent)}
@@ -222,8 +225,6 @@
 
   .empty{padding:60px 24px;text-align:center;color:var(--text-dim)}
   @media (prefers-reduced-motion: reduce){*{transition:none!important}}
-  .drawer-foot{max-height:62dvh;overflow-y:auto;padding-bottom:max(12px,env(safe-area-inset-bottom))}
-  .drawer-foot button{flex:none}
   [data-tool] span{color:var(--primary);width:16px;text-align:center}
   [data-tool]::after{content:'›';margin-left:auto;color:var(--text-dim)}
   #calc{margin:auto;width:min(400px,94vw);max-height:90dvh;padding:16px;border:1px solid var(--line-2);
@@ -283,13 +284,15 @@
   </div>
   <div class="drawer-scroll" id="drawerList"></div>
   <div class="drawer-foot">
-    <button class="foot-btn" data-tool="load"><span aria-hidden="true">⊜</span>Barbell load</button>
-    <button class="foot-btn" data-tool="max"><span aria-hidden="true">↗</span>1-rep max</button>
-    <button class="foot-btn" data-tool="effort"><span aria-hidden="true">⇄</span>RPE / RIR</button>
-    <button class="foot-btn" id="unitBtn"><span>⚖︎</span> Weight unit <span class="sub" id="unitVal">kg</span></button>
-    <button class="foot-btn" id="exportBtn"><span>⤓</span> Export my data</button>
-    <button class="foot-btn" id="importBtn"><span>⤒</span> Import data</button>
-    <button class="foot-btn danger" id="resetBtn"><span>⟲</span> Reset current workout</button>
+    <div class="drawer-actions" role="region" aria-label="Calculators and settings">
+      <button class="foot-btn" data-tool="load"><span aria-hidden="true">⊜</span>Barbell load</button>
+      <button class="foot-btn" data-tool="max"><span aria-hidden="true">↗</span>1-rep max</button>
+      <button class="foot-btn" data-tool="effort"><span aria-hidden="true">⇄</span>RPE / RIR</button>
+      <button class="foot-btn" id="unitBtn"><span>⚖︎</span> Weight unit <span class="sub" id="unitVal">kg</span></button>
+      <button class="foot-btn" id="exportBtn"><span>⤓</span> Export my data</button>
+      <button class="foot-btn" id="importBtn"><span>⤒</span> Import data</button>
+      <button class="foot-btn danger" id="resetBtn"><span>⟲</span> Reset current workout</button>
+    </div>
   </div>
 </aside>
 
@@ -667,7 +670,7 @@ function buildDrawer(){
   $('#drawerList').innerHTML=h;
   $('#drawerList').querySelectorAll('[data-go]').forEach(el=>el.onclick=()=>{go(+el.dataset.go);closeDrawer();});
 }
-function openDrawer(){buildDrawer();$('#drawer').classList.add('show');$('#scrim').classList.add('show');}
+function openDrawer(){buildDrawer();$('.drawer-actions').scrollTop=0;$('#drawer').classList.add('show');$('#scrim').classList.add('show');}
 function closeDrawer(){$('#drawer').classList.remove('show');$('#scrim').classList.remove('show');}
 
 // ---------- toast ----------
