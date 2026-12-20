@@ -55,7 +55,7 @@
     --shadow:0 6px 20px rgba(60,55,30,.14);
   }
   html,body{background:var(--ground);color:var(--text);font-family:var(--font);-webkit-text-size-adjust:100%}
-  body{line-height:1.45;padding-bottom:96px;overflow-x:hidden}
+  body{line-height:1.45;padding-bottom:calc(96px + env(safe-area-inset-bottom));overflow-x:hidden}
   .app{max-width:680px;margin:0 auto}
   a{color:var(--primary)}
   button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
@@ -176,6 +176,9 @@
   .finish-btn{flex:1;border-radius:12px;background:var(--primary);color:var(--on-primary);font-size:15.5px;font-weight:800;
     letter-spacing:.01em;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:8px;
     box-shadow:0 4px 14px color-mix(in srgb,var(--primary) 40%,transparent);transition:transform .1s}
+  .botbar:not(.at-bottom){background:transparent;backdrop-filter:none;border-color:transparent;pointer-events:none}
+  .botbar:not(.at-bottom) .nav-btn{pointer-events:auto}
+  .botbar:not(.at-bottom) .finish-btn{visibility:hidden}
   .finish-btn:active{transform:scale(.98)}
   .finish-btn small{font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;opacity:.8}
 
@@ -872,6 +875,15 @@ $('#closeDrawer').onclick=closeDrawer;
 $('#scrim').onclick=closeDrawer;
 $('#prevBtn').onclick=()=>go(current-1);
 $('#nextBtn').onclick=()=>go(current+1);
+const workoutBar=$('.botbar');
+function updateFinishVisibility(){
+  const page=document.scrollingElement;
+  const remaining=page.scrollHeight-page.clientHeight-page.scrollTop;
+  workoutBar.classList.toggle('at-bottom',remaining<=1);
+}
+window.addEventListener('scroll',updateFinishVisibility,{passive:true});
+window.addEventListener('resize',updateFinishVisibility);
+new ResizeObserver(updateFinishVisibility).observe(document.body);
 $('#finishBtn').onclick=finish;
 $('#exportBtn').onclick=exportData;
 $('#importBtn').onclick=importData;
