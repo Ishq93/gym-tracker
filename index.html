@@ -820,8 +820,23 @@ let toastT;
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600);}
 
 // ---------- data mgmt ----------
+// Match complete sessions, including their finish time. Object key order can
+// change between backups, but set order and repeated sets must be preserved.
+function uniqueSessions(sessions){
+  const seen=new Set();
+  return sessions.filter(session=>{
+    if(!session?.id || !session.date) return true;
+    const key=JSON.stringify(session,(_,value)=>{
+      if(!value || typeof value!=='object' || Array.isArray(value)) return value;
+      return Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]]));
+    });
+    if(seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 function exportData(){
-  const blob=new Blob([JSON.stringify({current,logs,history,unit,exported:new Date().toISOString()},null,2)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({current,logs,history:uniqueSessions(history),unit,exported:new Date().toISOString()},null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download='my-workout-log.json';a.click();URL.revokeObjectURL(url);
   toast('Exported my-workout-log.json');
@@ -830,9 +845,17 @@ function importData(){$('#fileInput').click();}
 $('#fileInput').onchange=e=>{
   const f=e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const d=JSON.parse(r.result);
-    if(d.logs)logs=d.logs;if(d.history)history=d.history;if(typeof d.current==='number')current=clampIdx(d.current);if(d.unit)unit=d.unit;
+    const restored=d.history===undefined?history:uniqueSessions(d.history);
+    const skipped=(d.history?.length??restored.length)-restored.length;
+    if(d.logs)logs=d.logs;
+    history=restored;
+    if(typeof d.current==='number')current=clampIdx(d.current);
+    if(d.unit)unit=d.unit;
+    $('#unitVal').textContent=unit;
     store.set('logs',logs);store.set('history',history);store.set('current',current);store.set('unit',unit);
-    render();toast('Data imported ✓');closeDrawer();
+    render();
+    toast(skipped?'Imported · '+skipped+' duplicate workout'+(skipped===1?'':'s')+' skipped':'Data imported ✓');
+    closeDrawer();
   }catch(err){toast('Could not read that file');}};
   r.readAsText(f);e.target.value='';
 };
