@@ -310,6 +310,27 @@
   #calc .disc button{position:absolute;top:0;left:0;width:50%;height:100%;color:inherit;
     font-size:6cqw;font-weight:800;text-shadow:none;padding-right:16%}
   #calc .disc button:last-child{left:50%;padding:0 0 0 16%}
+  #heatBtn{margin-left:auto;margin-right:10px;padding:9px 12px;border-radius:10px;background:var(--surface-3);
+    color:var(--blue-text);font-weight:750;font-size:13px}
+  #calc.heat{width:min(420px,94vw);max-height:85dvh;padding:12px}
+  #calc.heat h2{top:-12px}
+  .heatWeek,.heatKey,.heatFigures,.heatRow{display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .heatWeek{margin:6px 0;font-size:13px;text-align:center}
+  #calc .heatWeek button{font-size:22px}
+  #calc .heatWeek button:disabled{opacity:.3;cursor:default}
+  .heatWeek strong{display:block;color:var(--blue-text);font-size:11px;letter-spacing:1px;text-transform:uppercase}
+  .heatFigures{background:var(--ground);padding:10px 4px 6px;border-radius:14px}
+  .heatFigures figure{flex:1;text-align:center;font-size:10px;letter-spacing:1.5px;color:var(--text-dim);font-weight:700}
+  .heatFigures svg{display:block;width:100%;height:clamp(175px,32dvh,295px);margin-bottom:5px}
+  .heatFigures path{stroke:var(--ground);stroke-width:1.35;stroke-linejoin:round}
+  .heatFigures [data-muscle]{cursor:pointer}
+  .heatFigures [aria-pressed=true] path,.heatFigures [data-muscle]:focus-visible path{stroke:var(--text);stroke-width:2}
+  .heatKey{font-size:11px;color:var(--text-dim);justify-content:center;gap:12px;margin:10px 0}
+  .heatKey i,#muscleDetail i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
+  #calc #musclePick{width:100%;font-size:15px;font-weight:700;text-align:left;padding:0 10px}
+  #muscleDetail{font-size:13px;padding:6px 2px 0}
+  .heatRow{padding:7px 0;border-bottom:1px solid var(--line)}
+  .heatRow b{color:var(--blue-text);white-space:nowrap}
 </style>
 
 <div class="app">
@@ -345,6 +366,7 @@
 <aside class="drawer" id="drawer" aria-label="Workout navigator">
   <div class="drawer-head">
     <h2>Program</h2>
+    <button id="heatBtn" data-tool="heat">Muscle heatmap</button>
     <button class="icon-btn" id="closeDrawer" aria-label="Close">✕</button>
   </div>
   <div class="drawer-scroll" id="drawerList"></div>
@@ -825,10 +847,133 @@ function estimate(effort){
   };
   panel.oninput=update;
 }
+// Weekly training volume. Each matching muscle gets one credit per logged set.
+const muscleRules=[
+  [/rear delt|reverse pec|face pull/i,['Shoulders','Upper back']],
+  [/shoulder press/i,['Shoulders','Triceps']],
+  [/lateral raise/i,['Shoulders']],
+  [/bench dip|triceps|skull crusher/i,['Triceps']],
+  [/bench press|incline .*press|chest press/i,['Chest','Triceps','Shoulders']],
+  [/flye|pec deck|crossover/i,['Chest']],
+  [/shrug/i,['Upper back']],
+  [/row/i,['Upper back','Lats','Biceps']],
+  [/pulldown|pull- *up/i,['Lats','Biceps']],
+  [/calf/i,['Calves']],
+  [/hip adduction/i,['Inner thighs']],
+  [/hip abduction|band walk/i,['Glutes']],
+  [/hyperextension/i,['Lower back','Glutes','Hamstrings']],
+  [/rdl|pull- *through/i,['Hamstrings','Glutes']],
+  [/ham raise|leg curl|ham curl/i,['Hamstrings']],
+  [/curl/i,['Biceps']],
+  [/sissy squat|leg extension|reverse nordic/i,['Quads']],
+  [/squat|leg press|lunge|step-up/i,['Quads','Glutes']],
+  [/rollout|crunch|leg raise|plank|candlestick/i,['Core']]
+];
+function musclesFor(name){
+  return muscleRules.find(([pattern])=>pattern.test(name))?.[1] || [];
+}
+// Draw one side of each figure and mirror it around the spine.
+const outline='M70 3 Q55 2 56 19 L58 29 62 35 61 42 39 50 Q25 52 24 73 L19 100 Q12 111 11 127 L6 146 2 155 3 170 7 173 13 164 16 151 26 131 33 111 41 86 46 107 43 129 Q34 151 39 185 L44 208 Q38 228 46 247 L51 270 42 282 Q39 289 58 286 L63 281 62 266 64 238 61 210 68 176 70 157';
+const frontMap={
+  Shoulders:'M41 50 Q23 52 25 77 L33 72 39 62 48 52Z',
+  Chest:'M69 56 Q47 49 39 68 L39 77 Q52 88 68 80Z',
+  Biceps:'M36 72 Q21 76 21 103 L28 107 Q39 98 39 81Z',
+  Core:'M68 83 L51 85 54 115 62 135 69 140Z M41 81 L51 87 53 115 58 130 44 120 47 105Z',
+  Quads:'M44 126 Q33 154 41 188 L47 204 55 197 51 163 56 144Z M55 151 L66 176 60 203 55 196Z',
+  'Inner thighs':'M47 126 L68 143 67 173 55 147Z',
+  Calves:'M45 213 Q40 229 50 250 L54 265 51 235 54 215Z M58 215 L61 234 58 255 55 230Z'
+};
+const backMap={
+  'Upper back':'M62 39 L44 50 51 61 69 88 69 46Z M44 57 L39 70 52 82 61 78Z',
+  Shoulders:'M41 51 Q24 51 25 76 L40 69 45 58Z',
+  Triceps:'M39 71 L26 77 21 102 30 108 36 94Z',
+  Lats:'M40 73 L53 84 65 81 59 103 47 118 47 101Z',
+  'Lower back':'M68 88 L61 104 51 119 68 127Z',
+  Glutes:'M45 122 Q38 135 40 153 Q55 163 68 151 L68 130 56 123Z',
+  Hamstrings:'M40 156 Q38 179 46 205 L51 196 53 168 56 198 61 204 68 155 Q54 164 40 156Z',
+  Calves:'M46 211 Q38 229 50 248 L54 243 53 220Z M58 211 L63 235 58 250 55 242 55 218Z'
+};
+function heatmap(){
+  panel.oninput=null;
+  const monday=new Date();
+  monday.setHours(0,0,0,0);
+  monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
+  const sessions=uniqueSessions(history);
+  const colors=['var(--line-2)','#285b90','#0085df','#42caff'];
+  const tone=n=>colors[n>=8?3:n>=4?2:n?1:0];
+  const dateLabel=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+  let offset=0;
+  panel.innerHTML=`<div class="heatWeek"><button aria-label="Previous week">‹</button>
+    <div id="weekRange" aria-live="polite"></div><button aria-label="Next week">›</button></div>
+    <div class="heatFigures"></div>
+    <small style="text-align:center">Tap a muscle to see its exercises</small>
+    <div class="heatKey">${['0','1–3','4–7','8+'].map((t,i)=>`<span><i style="background:${colors[i]}"></i>${t}</span>`).join('')} sets</div>
+    <select id="musclePick" aria-label="Select muscle"></select>
+    <div id="muscleDetail" aria-live="polite"></div>
+    <small>Counts sets with weight or reps in finished workouts, Monday–Sunday. A set can train several muscles.</small>`;
+  const [prev,next]=panel.querySelectorAll('.heatWeek button');
+  const pick=$('#musclePick');
+  const groups=Object.keys({...frontMap,...backMap}).sort();
+  const day=n=>{const d=new Date(monday);d.setDate(d.getDate()+7*offset+n);return d;};
+  function draw(){
+    const start=day(0),end=day(7);
+    next.disabled=offset===0;
+    prev.disabled=!sessions.some(s=>new Date(s.date)<start);
+    $('#weekRange').innerHTML=`<strong>${offset?start.getFullYear():'This week'}</strong>${dateLabel(start)} – ${dateLabel(day(6))}`;
+    const totals=new Map(groups.map(g=>[g,{sets:0,lifts:new Map()}]));
+    let logged=0;
+    for(const session of sessions){
+      const date=new Date(session.date);
+      if(!(date>=start && date<end)) continue;
+      for(const ex of session.exercises||[]){
+        const count=ex.sets.length;
+        if(!count) continue;
+        logged+=count;
+        for(const g of musclesFor(ex.name)){
+          const row=totals.get(g);
+          row.sets+=count;
+          row.lifts.set(ex.name,(row.lifts.get(ex.name)||0)+count);
+        }
+      }
+    }
+    const setLabel=n=>n+' set'+(n===1?'':'s');
+    const label=g=>g+' · '+setLabel(totals.get(g).sets);
+    const pair=d=>`<path d="${d}"/><path transform="translate(140 0) scale(-1 1)" d="${d}"/>`;
+    function figure(title,map){
+      return `<figure><svg viewBox="0 0 140 290" aria-label="${title} muscles">
+        <g fill="var(--surface-2)">${pair(outline)}</g>
+        ${Object.entries(map).map(([g,d])=>`<g data-muscle="${g}" tabindex="0" role="button" aria-label="${label(g)}"
+          fill="${tone(totals.get(g).sets)}">${pair(d)}</g>`).join('')}
+        </svg><figcaption>${title}</figcaption></figure>`;
+    }
+    $('.heatFigures').innerHTML=figure('FRONT',frontMap)+figure('BACK',backMap);
+    const areas=panel.querySelectorAll('[data-muscle]');
+    const ranked=groups.slice().sort((a,b)=>totals.get(b).sets-totals.get(a).sets);
+    pick.innerHTML='<option value="">All muscles · '+logged+' logged set'+(logged===1?'':'s')+'</option>'+ranked.map(g=>`<option value="${g}">${label(g)}</option>`).join('');
+    function select(g){
+      pick.value=g;
+      areas.forEach(el=>el.setAttribute('aria-pressed',el.dataset.muscle===g));
+      const rows=g?[...totals.get(g).lifts]:ranked.map(k=>[k,totals.get(k).sets]).filter(([,n])=>n);
+      $('#muscleDetail').innerHTML=rows.map(([name,n])=>`<div class="heatRow"><span><i style="background:${tone(n)}"></i>${esc(name)}</span><b>${n} set${n===1?'':'s'}</b></div>`).join('')||
+        (g?'No sets logged for this muscle.':'No sets logged this week. Finish a workout to fill in the map.');
+    }
+    pick.onchange=()=>select(pick.value);
+    areas.forEach(el=>{
+      el.onclick=()=>select(el.dataset.muscle);
+      el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(el.dataset.muscle);}};
+    });
+    select('');
+  }
+  prev.onclick=()=>{offset--;draw();};
+  next.onclick=()=>{offset++;draw();};
+  draw();
+}
 document.querySelectorAll('[data-tool]').forEach(btn=>btn.onclick=()=>{
   $('#calcTitle').textContent=btn.lastChild.textContent;
   calc.classList.toggle('load',btn.dataset.tool==='load');
-  if(btn.dataset.tool==='load') barbell();
+  calc.classList.toggle('heat',btn.dataset.tool==='heat');
+  if(btn.dataset.tool==='heat') heatmap();
+  else if(btn.dataset.tool==='load') barbell();
   else estimate(btn.dataset.tool==='effort');
   closeDrawer();
   $('#openDrawer').focus({preventScroll:true});
