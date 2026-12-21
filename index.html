@@ -319,6 +319,8 @@
   #calc .heatWeek button{font-size:22px}
   #calc .heatWeek button:disabled{opacity:.3;cursor:default}
   .heatWeek strong{display:block;color:var(--blue-text);font-size:11px;letter-spacing:1px;text-transform:uppercase}
+  #heatPreview:not(:empty){margin:6px 0 9px;padding:8px;border-radius:9px;font-size:12px;text-align:center;
+    background:color-mix(in srgb,var(--primary) 12%,transparent);color:var(--blue-text);font-weight:650}
   .heatFigures{background:var(--ground);padding:10px 4px 6px;border-radius:14px}
   .heatFigures figure{flex:1;text-align:center;font-size:10px;letter-spacing:1.5px;color:var(--text-dim);font-weight:700}
   .heatFigures svg{display:block;width:100%;height:clamp(175px,32dvh,295px);margin-bottom:5px}
@@ -428,6 +430,19 @@ function exLog(wid,idx,ex){
     logs[wid][idx]={variant:'main',sets:Array.from({length:n},()=>({w:'',r:'',done:false})),note:''};
   }
   return logs[wid][idx];
+}
+// Keep check changes out of draft autosaves and exports until Finish.
+// Object keys also discard pending checks when a set is removed or replaced.
+const pendingChecks=new WeakMap();
+function isChecked(set){return pendingChecks.get(set) ?? set.done;}
+function checkedExercises(workout){
+  const previouslyLogged=history.some(h=>h.id===workout.id);
+  return workout.exercises.map((ex,idx)=>{
+    const log=exLog(workout.id,idx,ex);
+    // A saved check on a finished day already contributed to its history.
+    const count=log.sets.filter(set=>pendingChecks.get(set) ?? (!previouslyLogged && set.done)).length;
+    return {name:variantOf(ex,log.variant).name,count};
+  }).filter(ex=>ex.count);
 }
 const saveLogs=debounce(()=>store.set('logs',logs),250);
 function debounce(fn,ms){let t;return function(){clearTimeout(t);t=setTimeout(fn,ms);};}
@@ -539,12 +554,12 @@ function render(){
       const sg=sugg[si]||{w:'',r:'',hasW:false};
       const lastS=lastSets?lastSets[Math.min(si,lastSets.length-1)]:null;
       const over=(s.w||s.r)&&beatsLast(s,lastS);
-      const cls=(s.done?'done':(s.w||s.r?'filled':''));
+      const cls=(isChecked(s)?'done':(s.w||s.r?'filled':''));
       html+='<div class="set-row '+cls+'" data-set="'+si+'">'+
         '<div class="set-no">'+(si+1)+(over?'<span class="up">▲</span>':'')+'</div>'+
         '<input inputmode="decimal" data-f="w" class="'+(sg.hasW?'hassug':'')+'" value="'+esc(String(s.w))+'" placeholder="'+esc(sg.hasW?sg.w:'–')+'" aria-label="Set '+(si+1)+' weight">'+
         '<input inputmode="numeric" data-f="r" class="hassug" value="'+esc(String(s.r))+'" placeholder="'+esc(sg.r||'–')+'" aria-label="Set '+(si+1)+' reps">'+
-        '<button class="set-done" data-act="done" aria-label="Mark set '+(si+1)+' done">'+(s.done?'✓':'○')+'</button>'+
+        '<button class="set-done" data-act="done" aria-pressed="'+!!isChecked(s)+'" aria-label="Mark set '+(si+1)+' done">'+(isChecked(s)?'✓':'○')+'</button>'+
       '</div>';
     });
     html+='<div class="set-actions">'+
@@ -597,7 +612,7 @@ function bindView(){
         const si=+inp.closest('.set-row').dataset.set;
         l.sets[si][inp.dataset.f]=inp.value.trim();
         const row=inp.closest('.set-row');
-        row.classList.toggle('filled',!!(l.sets[si].w||l.sets[si].r)&&!l.sets[si].done);
+        row.classList.toggle('filled',!!(l.sets[si].w||l.sets[si].r)&&!isChecked(l.sets[si]));
         saveLogs();
       });
     });
@@ -607,7 +622,16 @@ function bindView(){
         if(act==='variant'){l.variant=el.dataset.v;store.set('logs',logs);render();}
         else if(act==='addset'){l.sets.push({w:'',r:'',done:false});store.set('logs',logs);render();}
         else if(act==='delset'){if(l.sets.length>1){l.sets.pop();store.set('logs',logs);render();}}
-        else if(act==='done'){const si=+el.closest('.set-row').dataset.set;l.sets[si].done=!l.sets[si].done;store.set('logs',logs);render();}
+        else if(act==='done'){
+          const row=el.closest('.set-row');
+          const set=l.sets[+row.dataset.set];
+          const done=!isChecked(set);
+          pendingChecks.set(set,done);
+          row.classList.toggle('done',done);
+          row.classList.toggle('filled',!done && !!(set.w||set.r));
+          el.setAttribute('aria-pressed',done);
+          el.textContent=done?'✓':'○';
+        }
         else if(act==='fillsugg'){const sg=suggestSets(ex,l);l.sets.forEach((s,si)=>{if(sg[si]){if(!s.w&&sg[si].hasW)s.w=sg[si].w;if(!s.r)s.r=sg[si].r;}});store.set('logs',logs);render();toast('Loaded suggested targets — now train & log what you hit');}
         else if(act==='rest'){startRest(el.dataset.rest);}
       });
@@ -622,9 +646,17 @@ function go(i){current=clampIdx(i);store.set('current',current);render();window.
 function finish(){
   const w=WORKOUTS[current];
   const snap={date:new Date().toISOString(),id:w.id,week:w.week,day:w.day,dayName:w.dayName,block:w.block,
+    checkedExercises:checkedExercises(w),
     exercises:w.exercises.map((ex,idx)=>{const l=exLog(w.id,idx,ex);const rv=variantOf(ex,l.variant);
       return{name:rv.name,sets:l.sets.filter(s=>s.w||s.r).map(s=>({w:s.w,r:s.r}))};}).filter(e=>e.sets.length)};
   history.push(snap);store.set('history',history);
+  for(const log of Object.values(logs[w.id])){
+    for(const set of log.sets){
+      set.done=isChecked(set);
+      pendingChecks.delete(set);
+    }
+  }
+  store.set('logs',logs);
   const wrap=current===WORKOUTS.length-1;
   current=(current+1)%WORKOUTS.length;store.set('current',current);
   render();window.scrollTo({top:0,behavior:'smooth'});
@@ -899,18 +931,21 @@ function heatmap(){
   monday.setHours(0,0,0,0);
   monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
   const sessions=uniqueSessions(history);
+  const preview=checkedExercises(WORKOUTS[current]);
+  const pendingCount=preview.reduce((sum,ex)=>sum+ex.count,0);
   const colors=['var(--line-2)','#285b90','#0085df','#42caff'];
   const tone=n=>colors[n>=8?3:n>=4?2:n?1:0];
   const dateLabel=d=>d.toLocaleDateString(undefined,{month:'short',day:'numeric'});
   let offset=0;
   panel.innerHTML=`<div class="heatWeek"><button aria-label="Previous week">‹</button>
     <div id="weekRange" aria-live="polite"></div><button aria-label="Next week">›</button></div>
+    <div id="heatPreview" role="status"></div>
     <div class="heatFigures"></div>
     <small style="text-align:center">Tap a muscle to see its exercises</small>
     <div class="heatKey">${['0','1–3','4–7','8+'].map((t,i)=>`<span><i style="background:${colors[i]}"></i>${t}</span>`).join('')} sets</div>
     <select id="musclePick" aria-label="Select muscle"></select>
     <div id="muscleDetail" aria-live="polite"></div>
-    <small>Counts sets with weight or reps in finished workouts, Monday–Sunday. A set can train several muscles.</small>`;
+    <small>Check sets to preview them. Finish &amp; rotate saves them to this week (Monday–Sunday). A set can train several muscles.</small>`;
   const [prev,next]=panel.querySelectorAll('.heatWeek button');
   const pick=$('#musclePick');
   const groups=Object.keys({...frontMap,...backMap}).sort();
@@ -922,20 +957,29 @@ function heatmap(){
     $('#weekRange').innerHTML=`<strong>${offset?start.getFullYear():'This week'}</strong>${dateLabel(start)} – ${dateLabel(day(6))}`;
     const totals=new Map(groups.map(g=>[g,{sets:0,lifts:new Map()}]));
     let logged=0;
+    function addExercise(name,count){
+      if(!count) return;
+      logged+=count;
+      for(const g of musclesFor(name)){
+        const row=totals.get(g);
+        row.sets+=count;
+        row.lifts.set(name,(row.lifts.get(name)||0)+count);
+      }
+    }
     for(const session of sessions){
       const date=new Date(session.date);
       if(!(date>=start && date<end)) continue;
-      for(const ex of session.exercises||[]){
-        const count=ex.sets.length;
-        if(!count) continue;
-        logged+=count;
-        for(const g of musclesFor(ex.name)){
-          const row=totals.get(g);
-          row.sets+=count;
-          row.lifts.set(ex.name,(row.lifts.get(ex.name)||0)+count);
-        }
+      // Older backups recorded only weight/reps. An empty checked list is intentional.
+      if(session.checkedExercises){
+        for(const ex of session.checkedExercises) addExercise(ex.name,ex.count);
+      }else{
+        for(const ex of session.exercises||[]) addExercise(ex.name,ex.sets.length);
       }
     }
+    const pending=offset===0?pendingCount:0;
+    if(pending) for(const ex of preview) addExercise(ex.name,ex.count);
+    $('#heatPreview').textContent=pending?
+      'Preview · '+pending+' unsaved set'+(pending===1?'':'s')+' · Finish & rotate to save':'';
     const setLabel=n=>n+' set'+(n===1?'':'s');
     const label=g=>g+' · '+setLabel(totals.get(g).sets);
     const pair=d=>`<path d="${d}"/><path transform="translate(140 0) scale(-1 1)" d="${d}"/>`;
@@ -949,13 +993,13 @@ function heatmap(){
     $('.heatFigures').innerHTML=figure('FRONT',frontMap)+figure('BACK',backMap);
     const areas=panel.querySelectorAll('[data-muscle]');
     const ranked=groups.slice().sort((a,b)=>totals.get(b).sets-totals.get(a).sets);
-    pick.innerHTML='<option value="">All muscles · '+logged+' logged set'+(logged===1?'':'s')+'</option>'+ranked.map(g=>`<option value="${g}">${label(g)}</option>`).join('');
+    pick.innerHTML='<option value="">All muscles · '+setLabel(logged)+'</option>'+ranked.map(g=>`<option value="${g}">${label(g)}</option>`).join('');
     function select(g){
       pick.value=g;
       areas.forEach(el=>el.setAttribute('aria-pressed',el.dataset.muscle===g));
       const rows=g?[...totals.get(g).lifts]:ranked.map(k=>[k,totals.get(k).sets]).filter(([,n])=>n);
       $('#muscleDetail').innerHTML=rows.map(([name,n])=>`<div class="heatRow"><span><i style="background:${tone(n)}"></i>${esc(name)}</span><b>${n} set${n===1?'':'s'}</b></div>`).join('')||
-        (g?'No sets logged for this muscle.':'No sets logged this week. Finish a workout to fill in the map.');
+        (g?'No sets logged for this muscle.':'No sets this week. Check a set to preview it here.');
     }
     pick.onchange=()=>select(pick.value);
     areas.forEach(el=>{
