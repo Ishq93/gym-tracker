@@ -269,7 +269,15 @@
   #calc #flipBar{font-size:22px}
   .bar-tools,.bar-units,.bar-result{display:flex;align-items:center;justify-content:space-between}
   .bar-tools svg,.bar-result svg{width:22px;height:22px;stroke:currentColor;stroke-width:1.6;fill:none;vertical-align:middle}
-  #calc #targetLoad{color:#888}
+  #calc #targetLoad{color:var(--red)}
+  #calc #barStage[hidden]{display:none}
+  #loadForm{padding:8px 10px;background:#1b1b1d;border-radius:12px;margin:4px}
+  #calc #loadForm label{margin:0 0 8px;font-size:13px}
+  #loadForm div{display:flex;gap:8px}
+  #calc #targetWeight{flex:1;min-width:0;background:#0d0d0d;color:white;border-color:#555}
+  #calc #loadForm button{width:auto;padding:0 10px;font-size:14px;font-weight:700}
+  #calc #loadForm button[type=submit]{background:var(--red);color:white;border-radius:20px}
+  #calc #loadMessage:not(:empty){color:#ffbfb9;text-align:center;font-size:13px;padding:6px}
   .bar-units{margin:0 3%;background:#301616;border-radius:24px}
   #calc .bar-units button{width:50%;height:28px;color:white;font-size:14px;border-radius:24px}
   #calc .bar-units [aria-pressed=true]{background:var(--red);font-weight:bold}
@@ -646,16 +654,39 @@ function barbell(){
       <button id="sleeve" aria-label="Edit bar weight"></button>
       <button id="flipBar" aria-label="Reverse bar view">⇄</button>
     </div>
+    <form id="loadForm" hidden>
+      <label for="targetWeight" id="targetLabel"></label>
+      <div>
+        <input id="targetWeight" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-describedby="loadMessage">
+        <button type="submit">Load</button>
+        <button type="button" id="cancelLoad">Cancel</button>
+      </div>
+    </form>
+    <div id="loadMessage" role="status"></div>
     <div class="bar-tools">
       <button id="shareLoad" aria-label="Share load">${icon('M8 8H4V22H20V8H16 M12 15V2 M7 7L12 2L17 7')}</button>
-      <button id="targetLoad" aria-label="Calculate plates for a target weight">${icon('M5 2H19V22H5Z M8 5H16V9H8Z M8 13H10 M11 13H13 M14 13H16 M8 17H10 M11 17H13 M14 17H16')}</button>
+      <button id="targetLoad" aria-expanded="false" aria-controls="loadForm" aria-label="Calculate plates for a target weight">${icon('M5 2H19V22H5Z M8 5H16V9H8Z M8 13H10 M11 13H13 M14 13H16 M8 17H10 M11 17H13 M14 17H16')}</button>
     </div>
     <div class="bar-units"><button>KG</button><button>LB</button></div>
     <div class="bar-result"><output id="total" aria-label="Total weight"></output>
       <button id="eye" aria-label="Hide total">${icon('M2 12Q12 -2 22 12Q12 26 2 12Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12')}</button>
     </div>
     <div id="plateGrid" role="group" aria-label="Plate pairs"></div>`;
+  const targetInput=$('#targetWeight'), message=$('#loadMessage');
+  function editTarget(open){
+    $('#loadForm').hidden=!open;
+    $('#barStage').hidden=open;
+    $('#targetLoad').setAttribute('aria-expanded',open);
+    message.textContent='';
+    if(open){
+      targetInput.value='';
+      targetInput.placeholder=mode==='lb'?'225':'100';
+      targetInput.focus();
+    }else targetInput.blur();
+  }
   function update(){
+    message.textContent='';
+    $('#targetLabel').textContent='Total weight ('+mode+') including the '+fmt(barKg/factor[mode])+' '+mode+' bar';
     totalKg=barKg;
     const bar=fmt(barKg/factor[mode]);
     let stack='<b>'+bar.replace('.', '<br>.')+'</b>';
@@ -679,7 +710,7 @@ function barbell(){
     panel.querySelectorAll('.bar-units button').forEach(btn=>{
       const u=btn.textContent.toLowerCase();
       btn.setAttribute('aria-pressed',u===mode);
-      btn.onclick=()=>{mode=u;grid();};
+      btn.onclick=()=>{if(mode!==u) editTarget(false);mode=u;grid();};
     });
     $('#plateGrid').innerHTML=sizes[mode].map(p=>`
       <div class="disc" data-plate="${p}${mode}"><b>${p}</b><small>${mode.toUpperCase()}</small>
@@ -693,7 +724,7 @@ function barbell(){
     update();
   }
   function clear(){counts.kg.fill(0);counts.lb.fill(0);}
-  $('#clearPlates').onclick=()=>{clear();update();};
+  $('#clearPlates').onclick=()=>{editTarget(false);clear();update();};
   $('#flipBar').onclick=()=>$('#barStage').classList.toggle('reverse');
   $('#eye').onclick=()=>{
     hidden=!hidden;
@@ -708,17 +739,24 @@ function barbell(){
     barKg=+value*factor[mode];
     update();
   };
-  $('#targetLoad').onclick=()=>{
-    const target=prompt('Target total ('+mode+'). This replaces all plates.',fmt(totalKg/factor[mode]));
-    if(target===null) return;
-    const side=(+target-barKg/factor[mode])/2;
-    if(!target.trim() || !(side>=-0.005 && side<=1000)) return alert('Enter a target at or above the bar weight, up to 1000 per side.');
+  $('#targetLoad').onclick=()=>editTarget($('#loadForm').hidden);
+  $('#cancelLoad').onclick=()=>editTarget(false);
+  $('#loadForm').onsubmit=event=>{
+    event.preventDefault();
+    const raw=targetInput.value.trim().replace(',','.');
+    const target=Number(raw);
+    const side=(target-barKg/factor[mode])/2;
+    if(!/^\d+(?:\.\d+)?$/.test(raw) || side < -0.005 || side>1000){
+      message.textContent='Enter a total between '+fmt(barKg/factor[mode])+' and '+fmt(barKg/factor[mode]+2000)+' '+mode+'.';
+      targetInput.focus();
+      return;
+    }
     // Work in quarter-kilos or 2.5 lb increments. Some metric loads need
     // smaller plates instead of the largest plate that fits.
     const step=mode==='lb'?2.5:0.25;
     const steps=sizes[mode].map(p=>p/step);
     const best=[0], choice=[];
-    const goal=Math.round(side/step);
+    const goal=Math.max(0,Math.floor((side+0.0025)/step));
     for(let i=1;i<=goal;i++){
       best[i]=Infinity;
       steps.forEach((size,j)=>{
@@ -736,8 +774,11 @@ function barbell(){
       counts[mode][j]++;
       left-=steps[j];
     }
+    editTarget(false);
     update();
-    if(Math.abs(totalKg/factor[mode]-target)>0.005) alert('Adjusted load: '+fmt(totalKg/factor[mode])+' '+mode);
+    if(Math.abs(totalKg/factor[mode]-target)>0.005){
+      message.textContent='Closest load below '+target+' '+mode+' is '+fmt(totalKg/factor[mode])+' '+mode+'.';
+    }
   };
   $('#shareLoad').onclick=async()=>{
     const text='Barbell load: '+fmt(totalKg)+' kg | '+fmt(totalKg/factor.lb)+' lb';
