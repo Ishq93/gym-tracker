@@ -376,6 +376,26 @@
   #calc #calToday{padding:0 8px;background:transparent;border:none;color:var(--blue-text);font-weight:750}
   #calDetail{border-top:1px solid var(--line-2);padding:10px 2px 2px;font-size:14px}
   #calDetail p{font-size:13px;color:var(--text-dim);margin-top:4px}
+  #calc #calSummaryBtn{width:100%;text-align:left;background:none;border:none;padding:0;color:var(--blue-text);
+    display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere;font-size:14px}
+  #calSummaryBtn::after{content:'›';font-size:23px}
+  #calc #calBack{display:flex;align-items:center;gap:8px;padding:0 8px 0 0;background:none;border:none;
+    font-size:16px;min-height:44px;color:var(--blue-text);font-weight:700}
+  #calBack span{font-size:26px;line-height:1}
+  #calDay{overflow-wrap:anywhere}
+  .cal-date{font-weight:750;font-size:18px;letter-spacing:-.02em;margin:12px 0}
+  .cal-workout+.cal-workout{margin-top:20px;padding-top:16px;border-top:1px solid var(--line-2)}
+  .cal-workout h4{color:var(--blue-text);font-size:15px;margin-bottom:6px}
+  .cal-workout p{font-size:13px;color:var(--text-dim);margin:6px 0}
+  .cal-lift{border:1px solid var(--line);border-radius:12px;background:var(--surface-2);margin-top:10px;padding:10px 12px}
+  .cal-lift table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:right;
+    font-size:15px;font-variant-numeric:tabular-nums}
+  .cal-lift caption{text-align:left;font-size:14px;font-weight:750;margin-bottom:6px}
+  .cal-lift th,.cal-lift td{padding:6px 0}
+  .cal-lift thead{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim)}
+  .cal-lift th:first-child{text-align:left;width:22%;color:var(--text-dim)}
+  .cal-lift tbody tr{border-top:1px solid var(--line-2)}
+  .cal-lift td{font-weight:700}
   #calDetail strong{display:block;color:var(--blue-text);margin-top:6px}
   @media(max-width:355px){
     #calc.calendar{padding:8px}
@@ -503,12 +523,15 @@ function exLog(wid,idx,ex){
 // Object keys also discard pending checks when a set is removed or replaced.
 const pendingChecks=new WeakMap();
 function isChecked(set){return pendingChecks.get(set) ?? set.done;}
+function checkedThisSession(set,previouslyLogged){
+  // A saved check on a finished day already contributed to its history.
+  return pendingChecks.get(set) ?? (!previouslyLogged && set.done);
+}
 function checkedExercises(workout){
   const previouslyLogged=history.some(h=>h.id===workout.id);
   return workout.exercises.map((ex,idx)=>{
     const log=exLog(workout.id,idx,ex);
-    // A saved check on a finished day already contributed to its history.
-    const count=log.sets.filter(set=>pendingChecks.get(set) ?? (!previouslyLogged && set.done)).length;
+    const count=log.sets.filter(set=>checkedThisSession(set,previouslyLogged)).length;
     return {name:variantOf(ex,log.variant).name,count};
   }).filter(ex=>ex.count);
 }
@@ -714,10 +737,19 @@ function go(i){current=clampIdx(i);store.set('current',current);render();window.
 function finish(){
   const w=WORKOUTS[current];
   const now=new Date();
-  const snap={date:now.toISOString(),localDate:calendarDay(now),id:w.id,week:w.week,day:w.day,dayName:w.dayName,block:w.block,
-    checkedExercises:checkedExercises(w),
-    exercises:w.exercises.map((ex,idx)=>{const l=exLog(w.id,idx,ex);const rv=variantOf(ex,l.variant);
-      return{name:rv.name,sets:l.sets.filter(s=>s.w||s.r).map(s=>({w:s.w,r:s.r}))};}).filter(e=>e.sets.length)};
+  const previouslyLogged=history.some(h=>h.id===w.id);
+  const exercises=w.exercises.map((ex,idx)=>{
+    const log=exLog(w.id,idx,ex);
+    const sets=[];
+    log.sets.forEach((set,i)=>{
+      if(set.w || set.r || checkedThisSession(set,previouslyLogged)){
+        sets.push({number:i+1,w:set.w,r:set.r});
+      }
+    });
+    return {name:variantOf(ex,log.variant).name,sets};
+  }).filter(ex=>ex.sets.length);
+  const snap={date:now.toISOString(),localDate:calendarDay(now),unit,id:w.id,week:w.week,day:w.day,
+    dayName:w.dayName,block:w.block,checkedExercises:checkedExercises(w),exercises};
   history.push(snap);store.set('history',history);
   for(const log of Object.values(logs[w.id])){
     for(const set of log.sets){
@@ -1086,6 +1118,39 @@ function calendarDay(date){
   const two=n=>String(n).padStart(2,'0');
   return date.getFullYear()+'-'+two(date.getMonth()+1)+'-'+two(date.getDate());
 }
+// Render saved sessions only. Editing a workout later must not rewrite past days.
+function calendarWorkout({name,session}){
+  const weightUnit=['kg','lb'].includes(session.unit)?session.unit:'';
+  const value=v=>String(v??'').trim();
+  const format=v=>esc(value(v)) || '—';
+  const lifts=(session.exercises||[]).map(ex=>({name:ex.name,sets:ex.sets,extra:0}));
+  // Older snapshots saved counts for checked sets, but omitted empty set rows.
+  if(!session.unit){
+    for(const checked of session.checkedExercises||[]){
+      const lift=lifts.find(ex=>ex.name===checked.name);
+      if(lift) lift.extra=Math.max(0,checked.count-lift.sets.length);
+      else lifts.push({name:checked.name,sets:[],extra:checked.count});
+    }
+  }
+  let html='<div class="cal-workout"><h4>'+esc(name)+'</h4>';
+  if(!lifts.length) html+='<p>No exercise details saved.</p>';
+  if(!weightUnit && lifts.some(ex=>ex.sets.some(s=>value(s.w)))){
+    html+='<p>The weight unit wasn’t saved for this workout.</p>';
+  }
+  for(const lift of lifts){
+    html+='<div class="cal-lift">';
+    const title=esc(String(lift.name||'Exercise'));
+    if(lift.sets.length){
+      const rows=lift.sets.map((s,i)=>`<tr><th scope="row">${format(s.number??i+1)}</th>
+        <td>${format(s.w)}${value(s.w)&&weightUnit?' '+weightUnit:''}</td><td>${format(s.r)}</td></tr>`).join('');
+      html+=`<table><caption>${title}</caption><thead><tr><th scope="col">Set</th>
+        <th scope="col">Weight</th><th scope="col">Reps</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }else html+='<b>'+title+'</b>';
+    if(lift.extra) html+='<p>'+format(lift.extra)+(lift.sets.length?' more':'')+' checked set'+(lift.extra===1?'':'s')+' without saved numbers.</p>';
+    html+='</div>';
+  }
+  return html+'</div>';
+}
 function workoutCalendar(){
   panel.oninput=null;
   const byDate=new Map();
@@ -1095,27 +1160,58 @@ function workoutCalendar(){
     const key=session.localDate || calendarDay(date);
     const name=String(session.dayName || WORKOUTS.find(w=>w.id===session.id)?.dayName || 'Workout');
     if(!byDate.has(key)) byDate.set(key,[]);
-    byDate.get(key).push(name);
+    byDate.get(key).push({name,session});
   }
-  panel.innerHTML=`<div class="cal-nav">
+  panel.innerHTML=`<div id="calMonthView"><div class="cal-nav">
     <button aria-label="Previous month">‹</button>
     <strong id="calMonth" aria-live="polite"></strong>
     <button aria-label="Next month">›</button>
   </div>
   <div class="cal-days" role="group" aria-labelledby="calMonth"></div>
   <div class="cal-summary"><span id="calCount"></span><button id="calToday">Today</button></div>
-  <div id="calDetail" aria-live="polite"></div>`;
+  <div id="calDetail" aria-live="polite"></div></div>
+  <div id="calDay" hidden></div>`;
   const grid=$('.cal-days');
   const [prev,next]=panel.querySelectorAll('.cal-nav button');
   const fullDate=date=>date.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
   let month;
-  function selectDay(date){
+  function selectDay(date,open=false){
     const key=calendarDay(date);
-    grid.querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.date===key));
     const sessions=byDate.get(key)||[];
-    $('#calDetail').innerHTML='<b>'+fullDate(date)+'</b>'+
-      (sessions.length?sessions.map(name=>'<strong>'+esc(name)+'</strong>').join(''):
-        '<p>No workout logged.</p>');
+    const detail=$('#calDetail');
+    const title=$('#calcTitle');
+    const dayView=$('#calDay');
+    const monthView=$('#calMonthView');
+    grid.querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.date===key));
+    detail.innerHTML='<b>'+fullDate(date)+'</b>';
+    if(!sessions.length){
+      detail.innerHTML+='<p>No workout logged.</p>';
+      return;
+    }
+    const summary=document.createElement('button');
+    summary.id='calSummaryBtn';
+    summary.innerHTML='<span>'+sessions.map(({name})=>'<strong>'+esc(name)+'</strong>').join('')+'</span>';
+    detail.append(summary);
+    function showSessions(){
+      const scroll=calc.scrollTop;
+      monthView.hidden=true;
+      dayView.innerHTML='<div class="cal-date">'+fullDate(date)+'</div>'+sessions.map(calendarWorkout).join('');
+      dayView.hidden=false;
+      title.innerHTML='<button id="calBack"><span aria-hidden="true">‹</span> '+$('#calMonth').textContent+'</button>';
+      const back=$('#calBack');
+      back.setAttribute('aria-label','Back to '+$('#calMonth').textContent);
+      back.onclick=()=>{
+        title.textContent='Workout calendar';
+        dayView.hidden=true;
+        monthView.hidden=false;
+        grid.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+        calc.scrollTop=scroll;
+      };
+      calc.scrollTop=0;
+      back.focus({preventScroll:true});
+    }
+    summary.onclick=showSessions;
+    if(open) showSessions();
   }
   function showMonth(date){
     const y=date.getFullYear(),m=date.getMonth();
@@ -1131,20 +1227,20 @@ function workoutCalendar(){
       const btn=document.createElement('button');
       btn.dataset.date=key;
       btn.textContent=day;
-      btn.setAttribute('aria-label',[fullDate(d),...sessions].join(', '));
+      btn.setAttribute('aria-label',[fullDate(d),...sessions.map(s=>s.name)].join(', '));
       if(day===1) btn.style.gridColumnStart=(month.getDay()+6)%7+1;
       if(key===today) btn.setAttribute('aria-current','date');
       if(sessions.length){
         trained++;
         btn.className='trained';
-        for(const name of sessions.slice(0,2)){
+        for(const {name} of sessions.slice(0,2)){
           const badge=document.createElement('b');
           badge.textContent=name.split(' (')[0];
           btn.append(badge);
         }
         if(sessions.length>2) btn.lastChild.textContent='+'+(sessions.length-1);
       }
-      btn.onclick=()=>selectDay(d);
+      btn.onclick=()=>selectDay(d,true);
       grid.append(btn);
     }
     $('#calCount').textContent=trained+' day'+(trained===1?'':'s')+' trained';
